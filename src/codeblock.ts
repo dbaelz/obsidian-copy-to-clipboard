@@ -75,7 +75,7 @@ export function findCodeAtOffset(text: string, offset: number): string | null {
         const contentStart = firstNl + 1;
 
         const closeRe = new RegExp(
-          "^\\s{0," + (fenceLen + 3) + "}" + escapeRegExp(fenceChar) + "{" + fenceLen + ",}\\s*$",
+          "^[ \\t]{0," + (fenceLen + 3) + "}" + escapeRegExp(fenceChar) + "{" + fenceLen + ",}[ \\t]*$",
           "m"
         );
         const closeMatch = closeRe.exec(text.slice(contentStart));
@@ -87,8 +87,18 @@ export function findCodeAtOffset(text: string, offset: number): string | null {
           return inner;
         }
 
-        const nextNl = text.indexOf("\n", afterOpen);
-        i = nextNl === -1 ? n : nextNl + 1;
+        // The cursor is past this fence block. Skip past the whole block
+        // including its closing fence line, so the closing fence is never
+        // rescanned as a new fence opener. (If there was no closing fence,
+        // contentEnd === n, so offset <= contentEnd always held and we would
+        // have returned above.)
+        if (closeMatch) {
+          const closeLineEnd = contentStart + closeMatch.index + closeMatch[0].length;
+          const nlAfterClose = text.indexOf("\n", closeLineEnd);
+          i = nlAfterClose === -1 ? n : nlAfterClose + 1;
+        } else {
+          i = n;
+        }
         continue;
       }
     }
@@ -132,48 +142,21 @@ export function findQuoteAtOffset(text: string, offset: number): string | null {
 
   if (startLine === -1) return null;
 
-  // Determine the true start of the contiguous quote run containing the cursor.
-  // Phase 1 walks back over directly adjacent quote lines only. Phase 2 may
-  // merge upward across blank separators that lead to another quote block. On
-  // a hard break (a non-blank, non-quote line such as "abc", or a blank with no
-  // quote above) we simply stop — never resetting an already-found start.
+  // Determine the true start of the quote run containing the cursor by
+  // walking back over directly adjacent quote lines only. Any other line ends
+  // the block: per CommonMark a blank line terminates a blockquote, so quote
+  // runs separated by blank lines (or by a non-quote line such as "abc") are
+  // independent blocks and must never be merged.
   let runStart = startLine;
-  for (let b = runStart - 1; b >= 0; b--) {
-    const prev = lines[b];
-    if (/^[ \t]{0,3}>/.test(prev)) {
-      // Directly adjacent quote line -> part of the same block.
-      runStart = b;
-    } else if (/^[ \t]*$/.test(prev)) {
-      // Blank separator: look upward for a quote block above the blanks.
-      let c = b - 1;
-      while (c >= 0 && /^[ \t]*$/.test(lines[c])) c--;
-      if (c >= 0 && /^[ \t]{0,3}>/.test(lines[c])) {
-        // Found an upper quote block: find its true start and jump there.
-        let top = c;
-        while (top > 0 && /^[ \t]{0,3}>/.test(lines[top - 1])) top--;
-        runStart = top;
-        b = top; // continue scanning from just above the upper block
-      } else {
-        break; // Blank with no quote above -> hard break.
-      }
-    } else {
-      break; // Non-blank, non-quote line (e.g. "abc") -> hard break.
-    }
+  while (runStart > 0 && /^[ \t]{0,3}>/.test(lines[runStart - 1])) {
+    runStart--;
   }
 
   const collected: string[] = [];
   let li = runStart;
   while (li < lines.length) {
     const line = lines[li];
-    if (/^[ \t]*$/.test(line)) {
-      // Blank line: only continue if the next non-blank line is still a quote.
-      let peek = li + 1;
-      while (peek < lines.length && /^[ \t]*$/.test(lines[peek])) peek++;
-      if (peek >= lines.length || !/^[ \t]{0,3}>/.test(lines[peek])) break;
-      collected.push("");
-      li++;
-      continue;
-    }
+    // A blank line (or any non-quote line) ends the block, per CommonMark.
     if (!/^[ \t]{0,3}>/.test(line)) break;
 
     // Match the quote prefix: 0–3 leading spaces followed by one or more `>`

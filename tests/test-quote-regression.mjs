@@ -49,5 +49,27 @@ check("cursor L11 (last) in second block", findQuoteAtOffset(t, off(t, 11, 5)), 
 const solo = "> only\n> here";
 check("single block cursor mid", findQuoteAtOffset(solo, off(solo, 1, 2)), "only\nhere");
 
+// --- User report: TWO blank lines between blocks; blocks must stay apart ---
+const t2 = "> test\n> Text\n> 123\n> last line note\n\n\nnormal text\n\n\n> test\n>> nested 1\n>>> nested 2\n> > > nested 3\n> > >> nested 4 ";
+const first2 = "test\nText\n123\nlast line note";
+const second2 = "test\n\tnested 1\n\t\tnested 2\n\t\tnested 3\n\t\t\tnested 4 ";
+check("2-blank doc: cursor L0", findQuoteAtOffset(t2, off(t2, 0, 2)), first2);
+check("2-blank doc: cursor L3", findQuoteAtOffset(t2, off(t2, 3, 5)), first2);
+check("2-blank doc: cursor on 'normal text'", findQuoteAtOffset(t2, off(t2, 6, 3)), null);
+check("2-blank doc: cursor on blank L5", findQuoteAtOffset(t2, off(t2, 5, 0)), null);
+check("2-blank doc: cursor in second block", findQuoteAtOffset(t2, off(t2, 9, 2)), second2);
+check("2-blank doc: cursor last line", findQuoteAtOffset(t2, off(t2, 13, 5)), second2);
+
+// --- Regression: quote runs separated ONLY by blank lines must not merge ---
+const t3 = "> test\n> Text\n\n\n> test\n>> nested 1";
+check("blank-only sep: first block", findQuoteAtOffset(t3, off(t3, 1, 2)), "test\nText");
+check("blank-only sep: second block", findQuoteAtOffset(t3, off(t3, 4, 2)), "test\n\tnested 1");
+
+// --- Regression: a '>' separator line must not merge the runs around it ---
+const t4 = "> a\n> b\n\n> normal text\n\n> c\n>> d";
+check("'>' sep: first block", findQuoteAtOffset(t4, off(t4, 1, 2)), "a\nb");
+check("'>' sep: middle block", findQuoteAtOffset(t4, off(t4, 3, 3)), "normal text");
+check("'>' sep: last block", findQuoteAtOffset(t4, off(t4, 5, 2)), "c\n\td");
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

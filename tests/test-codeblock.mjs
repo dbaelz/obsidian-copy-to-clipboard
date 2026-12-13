@@ -93,6 +93,38 @@ function off(text, line, ch) {
   check("unclosed fence content", findCodeAtOffset(t, off(t, 1, 0)), "never closed\nmore");
 }
 
+{
+  // Regression: a closing fence must never be rescanned as a new opener.
+  // Before the fix, the closing ``` of the first block was reinterpreted as
+  // an opener; with no further fence in the doc its "block" ran to the end
+  // of the document, swallowing every cursor position after it.
+  const t = "```\ncode one\n```\n\n> quote line\n> more quote";
+  check("closing fence not an opener: inside first block", findCodeAtOffset(t, off(t, 1, 0)), "code one");
+  check("closing fence not an opener: past block -> null", findCodeAtOffset(t, off(t, 4, 2)), null);
+  check("closing fence not an opener: quote below still works", findQuoteAtOffset(t, off(t, 4, 2)), "quote line\nmore quote");
+}
+
+{
+  // Regression: blank line directly after a closed fence -> no phantom block.
+  const t = "```\ncode\n```\n\nnext";
+  check("blank after fence -> null", findCodeAtOffset(t, off(t, 3, 0)), null);
+}
+
+{
+  // Regression (user report): inline span + fenced blocks BEFORE the quotes.
+  // Quotes below the code blocks must be detected as quotes, and cursors on
+  // "normal text" / blank lines must return null.
+  const t =
+    "`This is a test text`\n\n```\nYet another\nFoo Bar\n\\n Test\nText\n```\n\n\n```\nmeeep\n```\n\n\n> test\n> Text\n\nnormal text\n\n> test\n>> nested 1";
+  check("fences-before-quotes: inline span", findCodeAtOffset(t, off(t, 0, 5)), "This is a test text");
+  check("fences-before-quotes: first fenced block", findCodeAtOffset(t, off(t, 3, 2)), "Yet another\nFoo Bar\n\\n Test\nText");
+  check("fences-before-quotes: second fenced block", findCodeAtOffset(t, off(t, 10, 2)), "meeep");
+  check("fences-before-quotes: past fences -> null", findCodeAtOffset(t, off(t, 16, 2)), null);
+  check("fences-before-quotes: quote 1", findQuoteAtOffset(t, off(t, 15, 2)), "test\nText");
+  check("fences-before-quotes: normal text -> null", findQuoteAtOffset(t, off(t, 18, 2)), null);
+  check("fences-before-quotes: quote 2", findQuoteAtOffset(t, off(t, 21, 2)), "test\n\tnested 1");
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);
 
@@ -163,9 +195,27 @@ if (failed > 0) process.exit(1);
 }
 
 {
-  // blank line inside a quote (single separator) is preserved
+  // A blank line TERMINATES a blockquote (CommonMark): each side is its own
+  // independent block, even when both sides look like quote lines.
   const t = "> line one\n\n> line two";
-  check("quote with blank separator", findQuoteAtOffset(t, off(t, 0, 2)), "line one\n\nline two");
+  check("quote blank separator: first block only", findQuoteAtOffset(t, off(t, 0, 2)), "line one");
+  check("quote blank separator: second block only", findQuoteAtOffset(t, off(t, 2, 2)), "line two");
+}
+
+{
+  // Blank separators of any size keep the two quote blocks apart.
+  const t = "> a\n\n\n> b";
+  check("two blank separators: first block", findQuoteAtOffset(t, off(t, 0, 0)), "a");
+  check("two blank separators: second block", findQuoteAtOffset(t, off(t, 3, 0)), "b");
+}
+
+{
+  // A quote line in between (e.g. "> normal text") separates the blocks too;
+  // it must not merge the runs above and below into one.
+  const t = "> a\n\n> normal text\n\n> b";
+  check("quote middle line: first block", findQuoteAtOffset(t, off(t, 0, 0)), "a");
+  check("quote middle line: middle block", findQuoteAtOffset(t, off(t, 2, 2)), "normal text");
+  check("quote middle line: last block", findQuoteAtOffset(t, off(t, 4, 0)), "b");
 }
 
 {
